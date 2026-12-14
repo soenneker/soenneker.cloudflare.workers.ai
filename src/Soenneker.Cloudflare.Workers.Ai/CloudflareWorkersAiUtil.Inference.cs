@@ -59,12 +59,13 @@ public sealed partial class CloudflareWorkersAiUtil
         if (messages.Count == 0)
             throw new ArgumentException("At least one message must be supplied.", nameof(messages));
 
-        List<Dictionary<string, object>> payload = messages.Select(message =>
+        var payload = new List<Dictionary<string, object>>(messages.Count);
+        foreach (CloudflareWorkersAiMessage message in messages)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(message.Role);
             ArgumentException.ThrowIfNullOrWhiteSpace(message.Content);
-            return new Dictionary<string, object> { ["role"] = message.Role, ["content"] = message.Content };
-        }).ToList();
+            payload.Add(new Dictionary<string, object> { ["role"] = message.Role, ["content"] = message.Content });
+        }
 
         var input = new Dictionary<string, object> { ["messages"] = payload };
         AddOptional(input, "max_tokens", maxTokens);
