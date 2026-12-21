@@ -16,6 +16,31 @@ namespace Soenneker.Cloudflare.Workers.Ai;
 /// <inheritdoc cref="ICloudflareWorkersAiUtil"/>
 public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
 {
+    private static readonly Action<ILogger, string?, string?, Exception?> _logRun =
+        LoggerMessage.Define<string?, string?>(LogLevel.Information, default, "Running Workers AI model {ModelName} in account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logRan =
+        LoggerMessage.Define<string?>(LogLevel.Information, default, "Successfully ran Workers AI model {ModelName}");
+    private static readonly Action<ILogger, string?, string?, Exception?> _logRunFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to run Workers AI model {ModelName} in account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logSearch =
+        LoggerMessage.Define<string?>(LogLevel.Information, default, "Searching Workers AI models in account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logSearchFailed =
+        LoggerMessage.Define<string?>(LogLevel.Error, default, "Failed to search Workers AI models in account {AccountId}");
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGetSchema =
+        LoggerMessage.Define<string?, string?>(LogLevel.Information, default, "Getting schema for Workers AI model {ModelName} in account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logGotSchema =
+        LoggerMessage.Define<string?>(LogLevel.Information, default, "Successfully retrieved schema for Workers AI model {ModelName}");
+    private static readonly Action<ILogger, string?, string?, Exception?> _logSchemaFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to get schema for Workers AI model {ModelName} in account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logGetTasks =
+        LoggerMessage.Define<string?>(LogLevel.Information, default, "Getting Workers AI tasks for account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logTasksFailed =
+        LoggerMessage.Define<string?>(LogLevel.Error, default, "Failed to get Workers AI tasks for account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logGetAuthors =
+        LoggerMessage.Define<string?>(LogLevel.Information, default, "Getting Workers AI authors for account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logAuthorsFailed =
+        LoggerMessage.Define<string?>(LogLevel.Error, default, "Failed to get Workers AI authors for account {AccountId}");
+
     private readonly ICloudflareClientUtil _clientUtil;
     private readonly ICloudflareHttpClient _httpClientUtil;
     private readonly ILogger<CloudflareWorkersAiUtil> _logger;
@@ -37,7 +62,7 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
         ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
         ArgumentNullException.ThrowIfNull(input);
 
-        _logger.LogInformation("Running Workers AI model {ModelName} in account {AccountId}", modelName, accountId);
+        _logRun(_logger, modelName, accountId, null);
 
         try
         {
@@ -46,12 +71,12 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
                 .PostAsync(input, cancellationToken: cancellationToken)
                 .NoSync();
 
-            _logger.LogInformation("Successfully ran Workers AI model {ModelName}", modelName);
+            _logRan(_logger, modelName, null);
             return response;
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to run Workers AI model {ModelName} in account {AccountId}", modelName, accountId);
+            _logRunFailed(_logger, modelName, accountId, exception);
             throw;
         }
     }
@@ -62,27 +87,36 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
-        _logger.LogInformation("Searching Workers AI models in account {AccountId}", accountId);
+        _logSearch(_logger, accountId, null);
 
         try
         {
             CloudflareOpenApiClient client = await _clientUtil.Get(cancellationToken).NoSync();
-            WorkersAiSearchModel200Response? response = await client.Accounts[accountId].Ai.Models.Search.GetAsync(config =>
+            var endpoint = client.Accounts[accountId].Ai.Models.Search;
+            WorkersAiSearchModel200Response? response;
+            if (search is null && task is null && author is null && hideExperimental is null && page is null && perPage is null)
             {
-                config.QueryParameters.Search = search;
-                config.QueryParameters.Task = task;
-                config.QueryParameters.Author = author;
-                config.QueryParameters.HideExperimental = hideExperimental;
-                config.QueryParameters.Page = page;
-                config.QueryParameters.PerPage = perPage;
-            }, cancellationToken).NoSync();
+                response = await endpoint.GetAsync(cancellationToken: cancellationToken).NoSync();
+            }
+            else
+            {
+                response = await endpoint.GetAsync(config =>
+                {
+                    config.QueryParameters.Search = search;
+                    config.QueryParameters.Task = task;
+                    config.QueryParameters.Author = author;
+                    config.QueryParameters.HideExperimental = hideExperimental;
+                    config.QueryParameters.Page = page;
+                    config.QueryParameters.PerPage = perPage;
+                }, cancellationToken).NoSync();
+            }
 
             _logger.LogInformation("Successfully searched Workers AI models");
             return response;
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to search Workers AI models in account {AccountId}", accountId);
+            _logSearchFailed(_logger, accountId, exception);
             throw;
         }
     }
@@ -93,7 +127,7 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
         ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
 
-        _logger.LogInformation("Getting schema for Workers AI model {ModelName} in account {AccountId}", modelName, accountId);
+        _logGetSchema(_logger, modelName, accountId, null);
 
         try
         {
@@ -103,12 +137,12 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
                 config.QueryParameters.Model = modelName;
             }, cancellationToken).NoSync();
 
-            _logger.LogInformation("Successfully retrieved schema for Workers AI model {ModelName}", modelName);
+            _logGotSchema(_logger, modelName, null);
             return response;
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to get schema for Workers AI model {ModelName} in account {AccountId}", modelName, accountId);
+            _logSchemaFailed(_logger, modelName, accountId, exception);
             throw;
         }
     }
@@ -117,7 +151,7 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
-        _logger.LogInformation("Getting Workers AI tasks for account {AccountId}", accountId);
+        _logGetTasks(_logger, accountId, null);
 
         try
         {
@@ -131,7 +165,7 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to get Workers AI tasks for account {AccountId}", accountId);
+            _logTasksFailed(_logger, accountId, exception);
             throw;
         }
     }
@@ -140,7 +174,7 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
 
-        _logger.LogInformation("Getting Workers AI authors for account {AccountId}", accountId);
+        _logGetAuthors(_logger, accountId, null);
 
         try
         {
@@ -154,7 +188,7 @@ public sealed partial class CloudflareWorkersAiUtil : ICloudflareWorkersAiUtil
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to get Workers AI authors for account {AccountId}", accountId);
+            _logAuthorsFailed(_logger, accountId, exception);
             throw;
         }
     }

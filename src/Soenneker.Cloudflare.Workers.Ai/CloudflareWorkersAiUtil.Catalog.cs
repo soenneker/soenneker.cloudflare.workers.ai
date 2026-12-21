@@ -1,7 +1,6 @@
 using Soenneker.Cloudflare.OpenApiClient.Models;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,11 +21,20 @@ public sealed partial class CloudflareWorkersAiUtil
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelName);
         WorkersAiSearchModel200Response? response = await SearchModels(accountId, search: modelName, perPage: 100, cancellationToken: cancellationToken);
-        List<WorkersAiSearchModel200ResponseAnyOf1ResultItem>? models = GetModels(response);
-        if (models is null)
-            return null;
+        if (response?.WorkersAiSearchModel200ResponseAnyOf1?.Result is { } models)
+        {
+            foreach (var model in models)
+                if (HasModelName(model.AdditionalData, modelName))
+                    return model;
+        }
+        else if (response?.WorkersAiSearchModel200ResponseAnyOf2?.Data is { } data)
+        {
+            foreach (var item in data)
+                if (HasModelName(item.AdditionalData, modelName))
+                    return CopyModel(item.AdditionalData);
+        }
 
-        return models.FirstOrDefault(model => HasModelName(model, modelName));
+        return null;
     }
 
     public async IAsyncEnumerable<WorkersAiSearchModel200ResponseAnyOf1ResultItem> EnumerateModels(string accountId, string? search = null,
@@ -40,18 +48,16 @@ public sealed partial class CloudflareWorkersAiUtil
         {
             WorkersAiSearchModel200Response? response = await SearchModels(accountId, search, task, author, hideExperimental, page, pageSize,
                 cancellationToken);
-            List<WorkersAiSearchModel200ResponseAnyOf1ResultItem>? models = GetModels(response);
-
-            if (models is null || models.Count == 0)
-                yield break;
-
-            foreach (WorkersAiSearchModel200ResponseAnyOf1ResultItem model in models)
+            var models = response?.WorkersAiSearchModel200ResponseAnyOf1?.Result;
+            var data = response?.WorkersAiSearchModel200ResponseAnyOf2?.Data;
+            int count = models?.Count ?? data?.Count ?? 0;
+            for (int i = 0; i < count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                yield return model;
+                yield return models is not null ? models[i] : CopyModel(data![i].AdditionalData);
             }
 
-            if (models.Count < pageSize)
+            if (count < pageSize)
                 yield break;
 
             page++;
@@ -64,17 +70,29 @@ public sealed partial class CloudflareWorkersAiUtil
     public ValueTask<WorkersAiSearchAuthor200Response?> ListAuthors(string accountId, CancellationToken cancellationToken = default) =>
         SearchAuthors(accountId, cancellationToken);
 
-    private static List<WorkersAiSearchModel200ResponseAnyOf1ResultItem>? GetModels(WorkersAiSearchModel200Response? response) =>
-        response?.WorkersAiSearchModel200ResponseAnyOf1?.Result ??
-        response?.WorkersAiSearchModel200ResponseAnyOf2?.Data?.Select(item => new WorkersAiSearchModel200ResponseAnyOf1ResultItem
+    private static WorkersAiSearchModel200ResponseAnyOf1ResultItem CopyModel(IDictionary<string, object> data)
+    {
+        var model = new WorkersAiSearchModel200ResponseAnyOf1ResultItem();
+        if (model.AdditionalData is Dictionary<string, object> fields)
+            fields.EnsureCapacity(data.Count);
+        if (data is Dictionary<string, object> source)
         {
-            AdditionalData = new Dictionary<string, object>(item.AdditionalData)
-        }).ToList();
-    private static bool HasModelName(WorkersAiSearchModel200ResponseAnyOf1ResultItem model, string modelName)
+            foreach (var pair in source)
+                model.AdditionalData.Add(pair.Key, pair.Value);
+        }
+        else
+        {
+            foreach (var pair in data)
+                model.AdditionalData.Add(pair.Key, pair.Value);
+        }
+        return model;
+    }
+
+    private static bool HasModelName(IDictionary<string, object> data, string modelName)
     {
         foreach (string key in _modelNameKeys)
         {
-            if (model.AdditionalData.TryGetValue(key, out object? value) && value is string text &&
+            if (data.TryGetValue(key, out object? value) && value is string text &&
                 string.Equals(text, modelName, StringComparison.OrdinalIgnoreCase))
                 return true;
         }

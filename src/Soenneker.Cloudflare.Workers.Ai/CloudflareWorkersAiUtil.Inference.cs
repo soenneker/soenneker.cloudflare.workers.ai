@@ -14,6 +14,16 @@ namespace Soenneker.Cloudflare.Workers.Ai;
 
 public sealed partial class CloudflareWorkersAiUtil
 {
+
+
+
+    private static readonly Action<ILogger, string?, string?, Exception?> _logRunGeneric =
+        LoggerMessage.Define<string?, string?>(LogLevel.Information, default, "Running Workers AI model {ModelName} through the generic endpoint in account {AccountId}");
+    private static readonly Action<ILogger, string?, Exception?> _logRanGeneric =
+        LoggerMessage.Define<string?>(LogLevel.Information, default, "Successfully ran Workers AI model {ModelName} through the generic endpoint");
+    private static readonly Action<ILogger, string?, string?, Exception?> _logGenericFailed =
+        LoggerMessage.Define<string?, string?>(LogLevel.Error, default, "Failed to run Workers AI model {ModelName} through the generic endpoint in account {AccountId}");
+
     public async ValueTask<WorkersAiPostRunGeneric200Response?> RunGeneric(string accountId, WorkersAiPostRunGenericRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -21,7 +31,7 @@ public sealed partial class CloudflareWorkersAiUtil
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Model);
 
-        _logger.LogInformation("Running Workers AI model {ModelName} through the generic endpoint in account {AccountId}", request.Model, accountId);
+        _logRunGeneric(_logger, request.Model, accountId, null);
 
         try
         {
@@ -30,13 +40,12 @@ public sealed partial class CloudflareWorkersAiUtil
                 .PostAsync(request, cancellationToken: cancellationToken)
                 .NoSync();
 
-            _logger.LogInformation("Successfully ran Workers AI model {ModelName} through the generic endpoint", request.Model);
+            _logRanGeneric(_logger, request.Model, null);
             return response;
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Failed to run Workers AI model {ModelName} through the generic endpoint in account {AccountId}",
-                request.Model, accountId);
+            _logGenericFailed(_logger, request.Model, accountId, exception);
             throw;
         }
     }
